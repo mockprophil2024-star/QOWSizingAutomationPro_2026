@@ -1,0 +1,66 @@
+# Put this file at:  .github/workflows/build-installer.yml
+#
+# Put these 3 files at the ROOT of the same repo, with EXACTLY these names
+# (the .spec file hardcodes the .py filename, so it must match):
+#   qow_sizing_automation_pro.py
+#   QOWSizingAutomationPro.spec
+#   installer.iss
+#
+# Runs on GitHub's own free Windows machine - you don't need a Windows PC yourself.
+# Result: an installer .exe you download from the Actions tab (or Releases, if you
+# push a tag like v2026.2). Copy that ONE file to any Windows PC - nothing else
+# needs to be installed there.
+
+name: Build Windows Installer
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:      # lets you click "Run workflow" manually on GitHub too
+
+permissions:
+  contents: write         # needed so the release step (tags only) can attach the file
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install app + build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywin32 pillow tkinterdnd2
+
+      - name: pywin32 post-install (harmless if already set up)
+        run: python -m pywin32_postinstall -install
+        continue-on-error: true
+
+      - name: Build app with PyInstaller
+        run: pyinstaller QOWSizingAutomationPro.spec --noconfirm --clean
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Build installer with Inno Setup
+        shell: cmd
+        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+
+      - name: Upload installer as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QOWSizingAutomationPro_2026_Setup
+          path: Output/QOWSizingAutomationPro_2026_Setup.exe
+
+      - name: Attach installer to a GitHub Release (only when you push a tag like v2026.2)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Output/QOWSizingAutomationPro_2026_Setup.exe
